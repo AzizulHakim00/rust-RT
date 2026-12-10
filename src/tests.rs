@@ -74,6 +74,7 @@ fn legacy_database_migrates_without_losing_existing_rows() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("legacy.db");
     let schema = include_str!("schema.sql")
+        .replace("\r\n", "\n")
         .replace("    mode TEXT NOT NULL DEFAULT 'normal',\n", "")
         .replace("    exam_completed INTEGER NOT NULL DEFAULT 0,\n", "")
         .replace(
@@ -142,4 +143,25 @@ fn exports_are_valid_and_each_gets_its_own_file() -> Result<()> {
 
 fn has_extension(path: &Path, extension: &str) -> bool {
     path.extension().is_some_and(|value| value == extension)
+}
+
+#[test]
+fn backdated_progress_is_saved_immediately_and_survives_idle_pause() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut db = Database::open(&directory.path().join("profile.db"))?;
+    let project = db.add_project("Timed work", "", false)?;
+    let earlier = (chrono::Local::now().naive_local() - chrono::Duration::minutes(3))
+        .format("%Y-%m-%d %H:%M")
+        .to_string();
+    let mut timer = Timer::start(&db, project, &earlier)?;
+    let initial = db.details(project)?.sessions[0].seconds;
+    assert!((180..240).contains(&initial));
+    timer.pause(&mut db, Some(std::time::Duration::from_secs(600)))?;
+    let sessions = db.details(project)?.sessions;
+    assert_eq!(sessions[0].status, "Idle");
+    assert_eq!(sessions[0].seconds, initial);
+    timer.resume(&mut db)?;
+    timer.finish(&mut db, "", false)?;
+    assert_eq!(db.details(project)?.sessions[0].status, "Completed");
+    Ok(())
 }

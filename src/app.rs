@@ -555,10 +555,11 @@ impl TrackerApp {
                                         action = Some(Action::StopRecording);
                                     }
                                 }
-                                None if timer.running() && cfg!(windows) => {
-                                    if ui.button("Record screen").clicked() {
-                                        self.dialog = Some(Dialog::Recording);
-                                    }
+                                None if timer.running()
+                                    && cfg!(windows)
+                                    && ui.button("Record screen").clicked() =>
+                                {
+                                    self.dialog = Some(Dialog::Recording);
                                 }
                                 None => {}
                             }
