@@ -81,8 +81,7 @@ impl Palette {
     fn setting(self) -> &'static str {
         match self {
             Self::Obsidian => "dark",
-            Self::Porcelain => "light",
-            Self::Platinum => "silver",
+            Self::Porcelain | Self::Platinum => "light",
         }
     }
 }
@@ -433,6 +432,12 @@ impl Database {
                 .unwrap_or_default())
         };
         let organization = setting("university_name")?;
+        let theme = setting("theme")?;
+        let palette = if theme == "light" && setting("wide_palette")? == "platinum" {
+            Palette::Platinum
+        } else {
+            Palette::from_setting(&theme)
+        };
         Ok(Settings {
             organization: if organization.trim().is_empty() {
                 "Independent".into()
@@ -445,7 +450,7 @@ impl Database {
                 .unwrap_or(10)
                 .clamp(1, 120),
             record_activity: setting("record_activity")? == "1",
-            palette: Palette::from_setting(&setting("theme")?),
+            palette,
             reduced_motion: match setting("reduced_motion")?.as_str() {
                 "1" => Some(true),
                 "0" => Some(false),
@@ -466,6 +471,15 @@ impl Database {
                 u8::from(settings.record_activity).to_string(),
             ),
             ("theme", settings.palette.setting().into()),
+            (
+                "wide_palette",
+                if settings.palette == Palette::Platinum {
+                    "platinum"
+                } else {
+                    ""
+                }
+                .into(),
+            ),
             (
                 "reduced_motion",
                 match settings.reduced_motion {

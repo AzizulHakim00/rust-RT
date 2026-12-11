@@ -184,6 +184,12 @@ fn preferences_round_trip_legacy_themes_and_explicit_motion() -> Result<()> {
     )?;
     let mut draft = db.settings()?;
     assert_eq!(draft.palette, Palette::Porcelain);
+    conn.execute(
+        "INSERT INTO settings VALUES('wide_palette', 'platinum', '2026-01-01T12:00:00')",
+        [],
+    )?;
+    assert_eq!(db.settings()?.palette, Palette::Platinum);
+    conn.execute("DELETE FROM settings WHERE key='wide_palette'", [])?;
     draft.palette = Palette::Platinum;
     draft.reduced_motion = Some(true);
     assert_eq!(db.settings()?.palette, Palette::Porcelain);

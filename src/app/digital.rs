@@ -140,11 +140,11 @@ impl ClockMotion {
         let mut x = glass.center().x - span * 0.5;
         let mut group_start = x;
         let mut group = 0;
-        let y = glass.center().y - 9.0;
+        let y = glass.center().y - 4.0;
         let draw_label = |x, group: usize| {
             let label = ["H O U R S", "M I N U T E S", "S E C O N D S"][group];
             clip.text(
-                project(pos2(x, y + 44.0)),
+                project(pos2(x, y + 37.0)),
                 Align2::CENTER_CENTER,
                 label,
                 font(8.6),
@@ -295,7 +295,7 @@ fn outline(
 
 fn reflection(paint: &egui::Painter, rect: Rect, clip: Rect, project: impl Fn(Pos2) -> Pos2) {
     let mut mesh = epaint::Mesh::default();
-    let glow = Color32::from_rgba_unmultiplied(235, 222, 194, 28);
+    let glow = Color32::from_rgba_unmultiplied(235, 222, 194, 20);
     mesh.colored_vertex(
         project(rect.left_top() + vec2(rect.width() * 0.16, 0.0)),
         Color32::TRANSPARENT,

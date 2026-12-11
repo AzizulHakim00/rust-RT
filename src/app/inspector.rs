@@ -129,7 +129,7 @@ impl TrackerApp {
                 }
             });
         });
-        ui.add_space(15.0);
+        ui.add_space(20.0);
         widgets::rule(ui, c.border);
         Frame::new()
             .inner_margin(Margin::symmetric(14, 0))
@@ -180,7 +180,7 @@ impl TrackerApp {
                         });
                     });
                 });
-                ui.add_space(12.0);
+                ui.add_space(14.0);
                 let (tabs, _) =
                     ui.allocate_exact_size(vec2(ui.available_width(), 37.0), Sense::hover());
                 let tab_width = tabs.width() / 3.0;
@@ -374,20 +374,20 @@ impl TrackerApp {
                                     vec2(34.0, 34.0),
                                 );
                                 self.wide.icons.paint(ui, icon, app, c);
-                                ui.scope_builder(
-                                    UiBuilder::new().max_rect(Rect::from_min_max(
-                                        pos2(row.left() + 44.0, row.top() + 14.0),
-                                        pos2(right, row.top() + 34.0),
-                                    )),
-                                    |ui| {
-                                        widgets::truncated(
-                                            ui,
-                                            icons::name(app),
-                                            12.0,
-                                            c.text,
-                                            true,
-                                        );
-                                    },
+                                let mut label = ui.new_child(
+                                    UiBuilder::new()
+                                        .max_rect(Rect::from_min_max(
+                                            pos2(row.left() + 44.0, row.top() + 12.0),
+                                            pos2(right, row.top() + 33.0),
+                                        ))
+                                        .layout(Layout::top_down(Align::Min)),
+                                );
+                                widgets::truncated(
+                                    &mut label,
+                                    icons::name(app),
+                                    12.0,
+                                    c.text,
+                                    true,
                                 );
                                 let bar = Rect::from_min_max(
                                     pos2(row.left() + 44.0, row.bottom() - 17.0),
