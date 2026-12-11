@@ -918,3 +918,76 @@ fn usage(ui: &mut egui::Ui, details: &Details) {
             }
         });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dashboard_actions_preserve_files_history_and_settings() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path();
+        let db = Database::open(&root.join("rajon_tracker.db"))?;
+        let mut app = TrackerApp::new(db, root.to_owned())?;
+
+        app.project_name = "Exam report".into();
+        app.exam = true;
+        app.run(Action::AddProject)?;
+        let project = app.selected_id()?;
+
+        let attachment = root.join("notes.txt");
+        std::fs::write(&attachment, "Synthetic notes")?;
+        app.attachment = attachment.to_string_lossy().into_owned();
+        app.run(Action::AddFile)?;
+        assert_eq!(app.db.details(project)?.files[0].name, "notes.txt");
+
+        app.settings_draft.organization = "Test organization".into();
+        app.settings_draft.idle_minutes = 1;
+        app.run(Action::SaveSettings)?;
+        assert_eq!(app.db.settings()?.organization, "Test organization");
+        assert_eq!(app.db.settings()?.idle_minutes, 1);
+
+        app.run(Action::Start)?;
+        assert!(app.run(Action::Archive).is_err());
+        app.run(Action::Pause)?;
+        app.run(Action::Resume)?;
+        app.note = "Verified".into();
+        app.run(Action::Stop)?;
+        assert!(app.project().is_some_and(|p| p.completed));
+        assert!(app.run(Action::Start).is_err());
+
+        app.run(Action::Archive)?;
+        assert!(app.project().is_none());
+        app.run(Action::Select(project))?;
+        assert!(app.project().is_some_and(|p| p.archived));
+        let record = &app.db.details(project)?.sessions[0];
+        assert_eq!(record.status, "Completed");
+        assert_eq!(record.note, "Verified");
+
+        app.run(Action::Export(FormatKind::Excel))?;
+        let report = app
+            .export
+            .take()
+            .expect("export worker started")
+            .recv_timeout(Duration::from_secs(10))??;
+        assert_eq!(
+            report.extension().and_then(|suffix| suffix.to_str()),
+            Some("xlsx")
+        );
+        assert!(std::fs::read(report)?.starts_with(b"PK\x03\x04"));
+
+        let linked_file = app.db.details(project)?.files[0].id;
+        app.run(Action::RemoveFile(linked_file))?;
+        assert!(app.db.details(project)?.files.is_empty());
+        assert!(attachment.is_file());
+        app.run(Action::Backup)?;
+        let backup = std::fs::read_dir(root.join("backups"))?
+            .next()
+            .expect("database backup was created")?
+            .path();
+        let backup = Database::open(&backup)?;
+        assert_eq!(backup.details(project)?.sessions[0].note, "Verified");
+        assert!(backup.projects()?[0].completed);
+        Ok(())
+    }
+}

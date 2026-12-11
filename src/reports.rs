@@ -162,6 +162,13 @@ fn load_font(path: &Path) -> Option<Font> {
     Font::new(fs::read(path).ok()?.into(), 0)
 }
 
+fn append_times(lines: &mut Vec<String>, start: &str, end: &str) {
+    lines.push(format!("Started  {}", start.replacen('T', " ", 1)));
+    if !end.is_empty() {
+        lines.push(format!("Ended    {}", end.replacen('T', " ", 1)));
+    }
+}
+
 fn pdf(project: &Project, settings: &Settings, details: &Details) -> Result<Vec<u8>> {
     let windows_fonts = std::env::var_os("WINDIR")
         .map(PathBuf::from)
@@ -201,10 +208,7 @@ fn pdf(project: &Project, settings: &Settings, details: &Details) -> Result<Vec<
             session.status,
             clock(session.seconds)
         ));
-        lines.push(format!(
-            "Started {}    Ended {}",
-            session.start, session.end
-        ));
+        append_times(&mut lines, &session.start, &session.end);
         if !session.note.is_empty() {
             lines.push(format!("Note  {}", session.note));
         }
@@ -222,10 +226,7 @@ fn pdf(project: &Project, settings: &Settings, details: &Details) -> Result<Vec<
             clock(activity.seconds)
         ));
         lines.push(activity.window.title.clone());
-        lines.push(format!(
-            "Started {}    Ended {}",
-            activity.start, activity.end
-        ));
+        append_times(&mut lines, &activity.start, &activity.end);
         lines.push(String::new());
     }
 
