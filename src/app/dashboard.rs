@@ -26,6 +26,7 @@ pub(super) struct Wide {
     pub settings: bool,
     pub settings_since: f64,
     pub settings_exit: Option<f64>,
+    pub overlay_notice: Option<(String, bool)>,
     pub dialog_since: f64,
     pub dialog_exit: Option<(Dialog, f64)>,
     pub home_focus: Option<Id>,
@@ -45,6 +46,7 @@ impl Wide {
             settings: false,
             settings_since: 0.0,
             settings_exit: None,
+            overlay_notice: None,
             dialog_since: 0.0,
             dialog_exit: None,
             home_focus: None,
@@ -94,6 +96,7 @@ fn kind(project: &Project) -> &'static str {
 
 impl TrackerApp {
     pub(super) fn open_drawer(&mut self, ctx: &Context, trigger: Id) {
+        self.wide.overlay_notice = None;
         self.settings_draft = self.settings.clone();
         self.wide.settings = true;
         self.wide.settings_since = ctx.input(|i| i.time);
@@ -102,6 +105,7 @@ impl TrackerApp {
     }
 
     pub(super) fn open_dialog(&mut self, ctx: &Context, dialog: Dialog, trigger: Option<Id>) {
+        self.wide.overlay_notice = None;
         self.dialog = Some(dialog);
         self.wide.dialog_since = ctx.input(|i| i.time);
         self.wide.dialog_exit = None;

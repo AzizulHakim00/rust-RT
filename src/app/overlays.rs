@@ -225,7 +225,7 @@ impl TrackerApp {
                                         }
                                     });
                                 });
-                                if let Some((message, error)) = &self.notice {
+                                if let Some((message, error)) = &self.wide.overlay_notice {
                                     ui.add_space(10.0);
                                     ui.label(
                                         RichText::new(message)
@@ -459,7 +459,7 @@ impl TrackerApp {
                         }
                     }
                 }
-                if let Some((message, true)) = &self.notice {
+                if let Some((message, true)) = &self.wide.overlay_notice {
                     ui.add_space(9.0);
                     ui.label(RichText::new(message).color(c.error));
                 }

@@ -454,7 +454,9 @@ impl eframe::App for TrackerApp {
         let dashboard = self.wide_dashboard(ctx, &ctl);
         let dialog = self.dialogs(ctx, &ctl);
         let drawer = self.settings_drawer(ctx, &ctl);
-        if let Some(action) = dialog.or(drawer).or(dashboard) {
+        let overlay_action = dialog.or(drawer);
+        let from_overlay = overlay_action.is_some();
+        if let Some(action) = overlay_action.or(dashboard) {
             let keep_overlay = matches!(&action, Action::Backup | Action::Reveal(_));
             let saving_settings = matches!(&action, Action::SaveSettings);
             let changed_project = matches!(
@@ -462,19 +464,21 @@ impl eframe::App for TrackerApp {
                 Action::Select(_) | Action::AddProject | Action::Archive
             );
             self.notice = None;
-            match self.run(action) {
-                Ok(()) => {
-                    if self.dialog.is_some() && !keep_overlay {
-                        self.close_dialog(ctx, reduced);
-                    }
-                    if saving_settings {
-                        self.close_drawer(ctx, reduced);
-                    }
-                    if changed_project {
-                        self.wide.selected_at = ctx.input(|i| i.time);
-                    }
+            if let Err(error) = self.run(action) {
+                self.warn(error);
+            } else {
+                if self.dialog.is_some() && !keep_overlay {
+                    self.close_dialog(ctx, reduced);
                 }
-                Err(error) => self.warn(error),
+                if saving_settings {
+                    self.close_drawer(ctx, reduced);
+                }
+                if changed_project {
+                    self.wide.selected_at = ctx.input(|i| i.time);
+                }
+            }
+            if from_overlay {
+                self.wide.overlay_notice = self.notice.clone();
             }
         }
 
@@ -490,6 +494,21 @@ impl eframe::App for TrackerApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opening_a_new_dialog_clears_only_the_previous_inline_notice() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let db = Database::open(&directory.path().join("rajon_tracker.db"))?;
+        let mut app = TrackerApp::new(db, directory.path().to_owned())?;
+        app.warn(anyhow!("Could not start FFmpeg."));
+        app.wide.overlay_notice = app.notice.clone();
+
+        app.open_dialog(&egui::Context::default(), Dialog::Close, None);
+
+        assert!(app.wide.overlay_notice.is_none());
+        assert_eq!(app.notice, Some(("Could not start FFmpeg.".into(), true)));
+        Ok(())
+    }
 
     #[test]
     fn dashboard_actions_preserve_files_history_and_settings() -> Result<()> {
