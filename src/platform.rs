@@ -1,8 +1,60 @@
-use std::{path::Path, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use anyhow::Result;
 
 use crate::database::Window;
+
+#[derive(Clone)]
+pub struct IconSource {
+    pub path: Option<PathBuf>,
+    pub handle: usize,
+    pub process: u32,
+}
+
+pub struct Foreground {
+    pub window: Window,
+    pub icon: IconSource,
+}
+
+#[cfg(windows)]
+#[path = "platform_icons.rs"]
+mod icons;
+#[cfg(windows)]
+pub use icons::{icon_worker, load_icon};
+
+#[cfg(not(windows))]
+pub fn icon_worker<T>(run: impl FnOnce() -> T) -> T {
+    run()
+}
+#[cfg(not(windows))]
+pub fn load_icon(_: &str, _: Option<&IconSource>) -> Option<Vec<u8>> {
+    None
+}
+
+#[cfg(windows)]
+pub fn reduce_motion() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION,
+    };
+    let mut enabled: i32 = 1;
+    // SystemParametersInfo writes a Windows BOOL into enabled.
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            (&mut enabled as *mut i32).cast(),
+            0,
+        ) != 0
+            && enabled == 0
+    }
+}
+#[cfg(not(windows))]
+pub fn reduce_motion() -> bool {
+    false
+}
 
 #[cfg(windows)]
 pub fn idle() -> Option<Duration> {
@@ -25,7 +77,7 @@ pub fn idle() -> Option<Duration> {
 }
 
 #[cfg(windows)]
-pub fn foreground() -> Option<Window> {
+pub fn foreground() -> Option<Foreground> {
     use windows_sys::Win32::{
         Foundation::CloseHandle,
         System::Threading::{
@@ -39,7 +91,7 @@ pub fn foreground() -> Option<Window> {
     let mut size = path.len() as u32;
     let mut pid = 0;
     // All buffers remain alive and writable for the duration of the Win32 calls.
-    let (count, has_image) = unsafe {
+    let (window, count, has_image) = unsafe {
         let window = GetForegroundWindow();
         if window.is_null() {
             return None;
@@ -60,31 +112,58 @@ pub fn foreground() -> Option<Window> {
         if GetForegroundWindow() != window {
             return None;
         }
-        (count, has_image)
+        (window, count, has_image)
     };
 
     let title = String::from_utf16_lossy(&title[..count.max(0) as usize]);
     if title.trim().is_empty() {
         return None;
     }
-    let app = if has_image {
-        let path = String::from_utf16_lossy(&path[..size as usize]);
-        Path::new(&path)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("Unknown")
-            .to_owned()
-    } else {
-        "Unknown".to_owned()
-    };
-    Some(Window { app, title })
+    let path = has_image.then(|| {
+        use std::os::windows::ffi::OsStringExt;
+        PathBuf::from(std::ffi::OsString::from_wide(&path[..size as usize]))
+    });
+    let app = path.as_ref().and_then(|path| path.file_stem()).map_or_else(
+        || "Unknown".to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    Some(Foreground {
+        window: Window { app, title },
+        icon: IconSource {
+            path,
+            handle: window as usize,
+            process: pid,
+        },
+    })
 }
 
 #[cfg(windows)]
 pub fn reveal(path: &Path) -> Result<()> {
-    std::process::Command::new("explorer.exe")
-        .arg(path)
-        .spawn()?;
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+
+    if !path.exists() {
+        anyhow::bail!("The file or folder no longer exists: {}", path.display());
+    }
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // The arguments stay valid through the call. ShellExecuteW reports an error code <= 32.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            windows_sys::w!("open"),
+            wide.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    } as usize;
+    if result <= 32 {
+        anyhow::bail!(
+            "Windows could not open {} (error {}).",
+            path.display(),
+            result
+        );
+    }
     Ok(())
 }
 
@@ -108,7 +187,7 @@ pub fn idle() -> Option<Duration> {
     None
 }
 #[cfg(not(windows))]
-pub fn foreground() -> Option<Window> {
+pub fn foreground() -> Option<Foreground> {
     None
 }
 #[cfg(not(windows))]

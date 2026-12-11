@@ -51,13 +51,49 @@ pub struct Attachment {
     pub path: String,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Palette {
+    #[default]
+    Obsidian,
+    Porcelain,
+    Platinum,
+}
+
+impl Palette {
+    pub const ALL: [Self; 3] = [Self::Obsidian, Self::Porcelain, Self::Platinum];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Obsidian => "Obsidian",
+            Self::Porcelain => "Porcelain",
+            Self::Platinum => "Platinum",
+        }
+    }
+
+    pub fn from_setting(value: &str) -> Self {
+        match value {
+            "light" | "porcelain" => Self::Porcelain,
+            "silver" | "platinum" => Self::Platinum,
+            _ => Self::Obsidian,
+        }
+    }
+
+    fn setting(self) -> &'static str {
+        match self {
+            Self::Obsidian => "dark",
+            Self::Porcelain | Self::Platinum => "light",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Settings {
     pub organization: String,
     pub name: String,
     pub idle_minutes: u64,
     pub record_activity: bool,
-    pub light_theme: bool,
+    pub palette: Palette,
+    pub reduced_motion: Option<bool>,
 }
 
 pub struct Details {
@@ -396,6 +432,12 @@ impl Database {
                 .unwrap_or_default())
         };
         let organization = setting("university_name")?;
+        let theme = setting("theme")?;
+        let palette = if theme == "light" && setting("wide_palette")? == "platinum" {
+            Palette::Platinum
+        } else {
+            Palette::from_setting(&theme)
+        };
         Ok(Settings {
             organization: if organization.trim().is_empty() {
                 "Independent".into()
@@ -408,7 +450,12 @@ impl Database {
                 .unwrap_or(10)
                 .clamp(1, 120),
             record_activity: setting("record_activity")? == "1",
-            light_theme: setting("theme")? == "light",
+            palette,
+            reduced_motion: match setting("reduced_motion")?.as_str() {
+                "1" => Some(true),
+                "0" => Some(false),
+                _ => None,
+            },
         })
     }
 
@@ -423,12 +470,22 @@ impl Database {
                 "record_activity",
                 u8::from(settings.record_activity).to_string(),
             ),
+            ("theme", settings.palette.setting().into()),
             (
-                "theme",
-                if settings.light_theme {
-                    "light"
+                "wide_palette",
+                if settings.palette == Palette::Platinum {
+                    "platinum"
                 } else {
-                    "dark"
+                    ""
+                }
+                .into(),
+            ),
+            (
+                "reduced_motion",
+                match settings.reduced_motion {
+                    Some(true) => "1",
+                    Some(false) => "0",
+                    None => "",
                 }
                 .into(),
             ),

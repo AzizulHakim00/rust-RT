@@ -68,6 +68,13 @@ impl Timer {
         self.duration_at(Instant::now()).as_secs() as i64
     }
 
+    pub fn checkpoint_progress(&self) -> f32 {
+        self.saved
+            .elapsed()
+            .as_secs_f32()
+            .min(SAVE_EVERY.as_secs_f32())
+    }
+
     fn duration_at(&self, now: Instant) -> Duration {
         self.base
             + self
