@@ -261,12 +261,20 @@ impl Controls {
             ButtonKind::Recording(true) => c.error,
             _ => c.text,
         };
-        let caption = ui.painter().layout_no_wrap(label.into(), strong(12.0), fg);
-        let icon_width = if icon.is_some() {
+        let mut caption = ui.painter().layout_no_wrap(label.into(), strong(12.0), fg);
+        let mut icon_width = if icon.is_some() {
             16.0 + if label.is_empty() { 0.0 } else { 7.0 }
         } else {
             0.0
         };
+        let compact = matches!(kind, ButtonKind::Recording(_))
+            && icon.is_some()
+            && caption.size().x + icon_width + 22.0 > ui.available_width();
+        let display_label = if compact { "" } else { label };
+        if compact {
+            caption = ui.painter().layout_no_wrap(String::new(), strong(12.0), fg);
+            icon_width = 16.0;
+        }
         let size = vec2((caption.size().x + icon_width + 22.0).max(34.0), height);
         let (auto, rect) = ui.allocate_space(size);
         let response = ui.interact(
@@ -380,12 +388,16 @@ impl Controls {
             painter.text(
                 caption_position,
                 Align2::LEFT_TOP,
-                label,
+                display_label,
                 strong(12.0),
                 fg.gamma_multiply(0.52),
             );
         }
-        response
+        if compact {
+            response.on_hover_text(label)
+        } else {
+            response
+        }
     }
 }
 
