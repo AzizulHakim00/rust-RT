@@ -298,10 +298,20 @@ mod tests {
 
     #[test]
     fn reads_real_windows_icon_pixels() {
-        let rgba =
-            icon_worker(|| load_icon("notepad", None)).expect("installed Windows Notepad icon");
+        use windows_sys::Win32::UI::WindowsAndMessaging::{LoadIconW, IDI_INFORMATION};
+
+        // The Windows runner need not install Notepad. This shared system resource
+        // exercises the same GDI conversion on both Server and desktop Windows.
+        let rgba = icon_worker(|| {
+            let shared = unsafe { LoadIconW(null_mut(), IDI_INFORMATION) };
+            assert!(!shared.is_null(), "Windows information icon");
+            let owned = unsafe { CopyIcon(shared) };
+            assert!(!owned.is_null(), "owned native icon");
+            raster_icon(&OwnedIcon(owned)).expect("Windows icon pixels")
+        });
         assert_eq!(rgba.len(), BYTES);
         assert!(rgba.as_chunks::<4>().0.iter().any(|p| p[3] == 0));
         assert!(rgba.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
+        assert!(icon_worker(|| load_icon("rajon-uninstalled-qa-fixture", None)).is_none());
     }
 }
