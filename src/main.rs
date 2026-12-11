@@ -60,8 +60,8 @@ fn run() -> Result<()> {
     let app = TrackerApp::new(db, directory)?;
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_inner_size([1190.0, 790.0])
-            .with_min_inner_size([850.0, 560.0]),
+            .with_inner_size([1200.0, 720.0])
+            .with_min_inner_size([1000.0, 600.0]),
         ..Default::default()
     };
     eframe::run_native(

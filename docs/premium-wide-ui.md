@@ -1,0 +1,7 @@
+# Premium Wide native interface
+
+This feature branch implements the approved landscape desktop direction in eframe/egui: a 1200 x 720 default window, resizable project explorer, central digital timer and session history, right-hand application/window/file inspector, and top toolbar. The native clock uses per-digit transitions and layered rendering. Obsidian, Porcelain, and Platinum are persisted using the existing settings table (old light/dark values remain compatible). Native Windows icons are extracted from observed executable paths and cached for the running instance; historical applications without a known path receive a fallback tile.
+
+This is a native implementation, not the HTML preview embedded in a web view. No simulated production records or demo actions were added. The database schema, timer, recorder, reports, and existing Action handlers remain intact. The icon cache stores paths only in memory. Foreground recording remains opt-in.
+
+Validation required before merging: Windows CI formatting, Clippy, unit tests, self-test and release build; then manual comparison with the approved reference at 100% and 125% DPI, timer/exam/recording checks, icon rendering, keyboard navigation, and close/recovery checks. Native rendering and animations are not yet pixel-for-pixel verified. The settings panel uses a right-aligned native modal with fade-in, not the final full-height spatial sliding animation.

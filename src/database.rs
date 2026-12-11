@@ -58,6 +58,7 @@ pub struct Settings {
     pub idle_minutes: u64,
     pub record_activity: bool,
     pub light_theme: bool,
+    pub platinum_theme: bool,
 }
 
 pub struct Details {
@@ -409,6 +410,7 @@ impl Database {
                 .clamp(1, 120),
             record_activity: setting("record_activity")? == "1",
             light_theme: setting("theme")? == "light",
+            platinum_theme: setting("wide_palette")? == "platinum",
         })
     }
 
@@ -429,6 +431,15 @@ impl Database {
                     "light"
                 } else {
                     "dark"
+                }
+                .into(),
+            ),
+            (
+                "wide_palette",
+                if settings.light_theme && settings.platinum_theme {
+                    "platinum"
+                } else {
+                    ""
                 }
                 .into(),
             ),
