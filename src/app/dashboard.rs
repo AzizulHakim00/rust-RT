@@ -877,7 +877,12 @@ fn history(
     saved: i64,
 ) {
     let width = ui.available_width();
-    let height = ui.available_height().max(120.0);
+    let heading_height = 44.0;
+    let columns_height = 35.0;
+    let footer_height = 33.0;
+    let row_height = 40.0;
+    let minimum_height = heading_height + columns_height + footer_height + row_height + 2.0;
+    let height = ui.available_height().max(minimum_height);
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     ui.painter().rect(
         rect,
@@ -887,9 +892,12 @@ fn history(
         StrokeKind::Inside,
     );
     let inner = rect.shrink(1.0);
-    let head = Rect::from_min_size(inner.min, vec2(inner.width(), 44.0));
-    let columns = Rect::from_min_size(head.left_bottom(), vec2(inner.width(), 35.0));
-    let footer = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 33.0), inner.max);
+    let head = Rect::from_min_size(inner.min, vec2(inner.width(), heading_height));
+    let columns = Rect::from_min_size(head.left_bottom(), vec2(inner.width(), columns_height));
+    let footer = Rect::from_min_max(
+        pos2(inner.left(), inner.bottom() - footer_height),
+        inner.max,
+    );
     let body = Rect::from_min_max(columns.left_bottom(), footer.right_top());
     let p = ui.painter();
     p.text(
@@ -970,7 +978,7 @@ fn history(
                         let date = time_display(&session.start, "%d %b %Y");
                         let time = time_display(&session.start, "%H:%M");
                         let (row, _) =
-                            ui.allocate_exact_size(vec2(body.width(), 40.0), Sense::hover());
+                            ui.allocate_exact_size(vec2(body.width(), row_height), Sense::hover());
                         let text = [date, time, clock(seconds), session.status.clone()];
                         let text_colors = [
                             c.text,
