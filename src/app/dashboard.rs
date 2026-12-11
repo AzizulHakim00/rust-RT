@@ -231,7 +231,23 @@ impl TrackerApp {
                 top: 20,
                 bottom: 12,
             }))
-            .show(ctx, |ui| self.workspace(ui, ctl, locked))
+            .show(ctx, |ui| {
+                let height = ui.available_height();
+                ScrollArea::vertical()
+                    .id_salt("wide-workspace")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let viewport = Rect::from_min_size(
+                            ui.cursor().min,
+                            vec2(ui.available_width(), height),
+                        );
+                        ui.scope_builder(UiBuilder::new().max_rect(viewport), |ui| {
+                            self.workspace(ui, ctl, locked)
+                        })
+                        .inner
+                    })
+                    .inner
+            })
             .inner;
         action.or(center).or(right).or(left)
     }
