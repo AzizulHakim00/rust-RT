@@ -9,6 +9,14 @@ Rajon Tracker records project and exam time in a local SQLite database. This Rus
 - Export project reports to Excel or PDF. Use Settings to back up your database.
 - Start screen recording from a running session. Each capture requires confirmation and saves a local H.264 MP4 without audio. Pausing or ending the timer stops capture.
 
+## Wide Edition
+
+The native dashboard uses three resizable panes. The project explorer stays on the left, the session clock and history share the center, and the inspector shows recorded applications, individual window titles, or linked files. At narrow widths, use **Inspector** in the toolbar to reopen the right pane.
+
+Use **Appearance** or **Settings** to preview Obsidian, Porcelain, or Platinum. Save applies the selected palette and settings. Cancel restores the previous preference. Older dark and light profiles open in Obsidian and Porcelain respectively. Reduced motion follows Windows until you set a preference in the app.
+
+The inspector uses installed Windows icons. It resolves historical application names when the corresponding executable is available and otherwise shows a generic window icon. Paths and icon pixels stay in memory. Foreground activity remains optional, and reports store existing session and activity data in their original format.
+
 ## Run from source
 
 Use Windows 11 x64, Rust stable, and the MSVC C++ build tools.
@@ -17,7 +25,7 @@ Use Windows 11 x64, Rust stable, and the MSVC C++ build tools.
 cargo run --locked
 ```
 
-Run `cargo build --locked --release` to build `target/release/rajon-tracker.exe`. The Windows checks workflow also uploads the executable after a successful run.
+Download the portable x64 executable from the successful Windows checks run under **Artifacts**, or run `cargo build --locked --release` to build `target/release/rajon-tracker.exe`. The Windows checks workflow also uploads the executable after a successful run.
 
 Screen recording requires FFmpeg with the `gdigrab` input and `libx264` encoder. Put `ffmpeg.exe` alongside the tracker, make it available on PATH, or set `RAJON_TRACKER_FFMPEG` to its absolute path. [FFmpeg downloads](https://ffmpeg.org/download.html#build-windows)
 
@@ -38,4 +46,4 @@ cargo test --locked
 cargo run --locked -- --self-test
 ```
 
-The self-test uses a temporary profile and exercises the timer and both export formats. Regression tests cover exam completion, foreground activity, crash recovery, and database migration. With FFmpeg available, run `cargo test --locked saves_synthetic_video -- --ignored` to exercise video finalization using generated frames.
+For interactive checks, set `RAJON_RUST_DATA_DIR` to a new empty directory in the same PowerShell session before running the executable. The self-test uses a temporary profile and exercises the timer and both export formats. Regression tests cover exam completion, foreground activity, crash recovery, and database migration. With FFmpeg available, run `cargo test --locked saves_synthetic_video -- --ignored` to exercise video finalization using generated frames.

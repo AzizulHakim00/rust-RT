@@ -1,5 +1,12 @@
+mod dashboard;
+mod digital;
+mod icons;
+mod inspector;
+mod overlays;
+mod theme;
+mod widgets;
+
 use std::{
-    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, TryRecvError},
     thread,
@@ -7,22 +14,18 @@ use std::{
 };
 
 use anyhow::{anyhow, Result};
-use eframe::egui::{self, Color32, RichText, Vec2};
+use eframe::egui;
+
+use dashboard::Wide;
+use widgets::Controls;
 
 use crate::{
     database::{Database, Details, Project, Settings},
     platform,
     recorder::{self, Recorder},
     reports::{self, FormatKind},
-    timer::{clock, Timer},
+    timer::Timer,
 };
-
-#[derive(Clone, Copy, PartialEq)]
-enum View {
-    History,
-    Activity,
-    Files,
-}
 
 #[derive(Clone, Copy)]
 enum Dialog {
@@ -30,7 +33,8 @@ enum Dialog {
     Start,
     Stop,
     Exam,
-    Settings,
+    ProjectOptions,
+    LinkFile,
     Archive,
     Recording,
     Close,
@@ -68,7 +72,8 @@ pub struct TrackerApp {
     settings_draft: Settings,
     query: String,
     show_archived: bool,
-    view: View,
+    wide: Wide,
+    window_title: &'static str,
     dialog: Option<Dialog>,
     project_name: String,
     description: String,
@@ -98,6 +103,7 @@ impl TrackerApp {
                 false,
             )
         });
+        let wide = Wide::new(settings.palette);
         Ok(Self {
             db,
             directory,
@@ -109,7 +115,8 @@ impl TrackerApp {
             settings,
             query: String::new(),
             show_archived: false,
-            view: View::History,
+            wide,
+            window_title: "",
             dialog: None,
             project_name: String::new(),
             description: String::new(),
@@ -126,40 +133,11 @@ impl TrackerApp {
     }
 
     pub fn style(&self, ctx: &egui::Context) {
-        let mut style = (*ctx.style()).clone();
-        style.visuals = if self.settings.light_theme {
-            egui::Visuals::light()
-        } else {
-            egui::Visuals::dark()
-        };
-        if self.settings.light_theme {
-            style.visuals.panel_fill = Color32::from_rgb(244, 247, 249);
-            style.visuals.faint_bg_color = Color32::from_rgb(230, 239, 241);
-            style.visuals.selection.bg_fill = Color32::from_rgb(188, 222, 226);
-        } else {
-            style.visuals.panel_fill = Color32::from_rgb(19, 26, 34);
-            style.visuals.window_fill = Color32::from_rgb(26, 36, 47);
-            style.visuals.faint_bg_color = Color32::from_rgb(26, 36, 47);
-            style.visuals.selection.bg_fill = Color32::from_rgb(35, 83, 86);
-        }
-        style.spacing.item_spacing = Vec2::new(9.0, 8.0);
-        style.spacing.button_padding = Vec2::new(12.0, 7.0);
-        ctx.set_style(style);
-
-        let mut fonts = egui::FontDefinitions::default();
-        if let Some(windir) = std::env::var_os("WINDIR") {
-            if let Ok(font) = std::fs::read(PathBuf::from(windir).join("Fonts/Nirmala.ttc")) {
-                fonts
-                    .font_data
-                    .insert("Nirmala UI".into(), egui::FontData::from_owned(font).into());
-                fonts
-                    .families
-                    .entry(egui::FontFamily::Proportional)
-                    .or_default()
-                    .push("Nirmala UI".into());
-            }
-        }
-        ctx.set_fonts(fonts);
+        theme::install_fonts(ctx);
+        theme::Colors::for_palette(self.settings.palette).set_style(
+            ctx,
+            self.settings.palette == crate::database::Palette::Obsidian,
+        );
     }
 
     fn project(&self) -> Option<&Project> {
@@ -221,6 +199,12 @@ impl TrackerApp {
         let foreground = (timer.running() && self.settings.record_activity)
             .then(platform::foreground)
             .flatten();
+        let foreground = foreground.map(|foreground| {
+            self.wide
+                .icons
+                .observe(&foreground.window.app, foreground.icon);
+            foreground.window
+        });
         timer.sample(&mut self.db, foreground)?;
         if timer.checkpoint(&mut self.db, false)? {
             self.refresh()?;
@@ -313,7 +297,7 @@ impl TrackerApp {
                 self.query.clear();
                 self.exam = false;
                 self.selected = Some(id);
-                self.view = View::History;
+                self.wide.tab = inspector::Tab::Apps;
                 self.refresh()?;
             }
             Action::SaveSettings => {
@@ -335,15 +319,27 @@ impl TrackerApp {
                 self.banner("Project archived.");
             }
             Action::Record => {
-                if let Some(timer) = self.timer.as_ref().filter(|t| t.running()) {
+                if self.capture.is_some() || self.closing {
+                    anyhow::bail!("Wait for the current recording to finish saving.");
+                }
+                if let Some(timer) = self
+                    .timer
+                    .as_ref()
+                    .filter(|t| t.running() && Some(t.project) == self.selected)
+                {
                     self.capture = Some(Recorder::start(
                         &self.directory.join("recordings"),
                         timer.id,
                     )?);
+                } else {
+                    anyhow::bail!("Start or resume the selected session before recording.");
                 }
             }
             Action::StopRecording => self.stop_capture(),
             Action::Export(kind) => {
+                if self.export.is_some() {
+                    anyhow::bail!("Wait for the current report to finish saving.");
+                }
                 if let Some(timer) = &mut self.timer {
                     if Some(timer.project) == self.selected {
                         timer.checkpoint(&mut self.db, true)?;
@@ -402,363 +398,6 @@ impl TrackerApp {
         }
         Ok(())
     }
-
-    fn navigation(&mut self, ctx: &egui::Context) -> Option<Action> {
-        let mut action = None;
-        egui::SidePanel::left("projects")
-            .resizable(true)
-            .default_width(272.0)
-            .width_range(210.0..=320.0)
-            .show(ctx, |ui| {
-                ui.add_space(14.0);
-                ui.horizontal(|ui| {
-                    ui.heading(RichText::new("Rajon Tracker").strong().size(23.0));
-                });
-                if ui.button("Settings").clicked() {
-                    self.settings_draft = self.settings.clone();
-                    self.dialog = Some(Dialog::Settings);
-                }
-                ui.add_space(20.0);
-                ui.horizontal(|ui| {
-                    ui.heading("Projects");
-                    if ui.button("+ New").clicked() {
-                        self.dialog = Some(Dialog::Project);
-                    }
-                });
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.query)
-                        .hint_text("Search projects")
-                        .desired_width(f32::INFINITY),
-                );
-                let was_showing = self.show_archived;
-                ui.checkbox(&mut self.show_archived, "Show archived");
-                if was_showing && !self.show_archived && self.project().is_some_and(|p| p.archived)
-                {
-                    self.selected = None;
-                    self.details = None;
-                }
-                ui.separator();
-                let query = self.query.trim().to_lowercase();
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    for p in self.projects.iter().filter(|p| {
-                        (self.show_archived || !p.archived)
-                            && (p.name.to_lowercase().contains(&query)
-                                || p.description.to_lowercase().contains(&query))
-                    }) {
-                        ui.push_id(p.id, |ui| {
-                            let live = self.timer.as_ref().filter(|t| t.project == p.id);
-                            let label = format!(
-                                "{}\n{}  ·  {}",
-                                p.name,
-                                mode(p),
-                                live.map_or_else(|| clock(p.seconds), |t| t.status().to_owned())
-                            );
-                            if ui
-                                .add_sized(
-                                    [ui.available_width(), 48.0],
-                                    egui::Button::new(label).selected(self.selected == Some(p.id)),
-                                )
-                                .clicked()
-                            {
-                                action = Some(Action::Select(p.id));
-                            }
-                        });
-                    }
-                });
-            });
-        action
-    }
-
-    fn dashboard(&mut self, ctx: &egui::Context) -> Option<Action> {
-        let mut action = None;
-        egui::CentralPanel::default().show(ctx, |ui| {
-            if let Some(timer) = &self.timer {
-                if Some(timer.project) != self.selected {
-                    ui.horizontal(|ui| {
-                        let name = self
-                            .projects
-                            .iter()
-                            .find(|p| p.id == timer.project)
-                            .map_or("Project", |p| &p.name);
-                        ui.label(format!(
-                            "{} · {} · {}",
-                            name,
-                            timer.status(),
-                            clock(timer.elapsed())
-                        ));
-                        if ui.button("Show timer").clicked() {
-                            action = Some(Action::Select(timer.project));
-                        }
-                    });
-                    ui.separator();
-                }
-            }
-            let Some(project) = self.project().cloned() else {
-                ui.add_space(30.0);
-                ui.heading("Your time, by project");
-                ui.label("Select a project or create one to start tracking.");
-                if ui.button("New project").clicked() {
-                    self.dialog = Some(Dialog::Project);
-                }
-                return;
-            };
-            ui.add_space(14.0);
-            ui.label(RichText::new(mode(&project)).strong());
-            ui.heading(RichText::new(&project.name).size(30.0).strong());
-            if !project.description.is_empty() {
-                ui.label(&project.description);
-            }
-            let active = self.timer.as_ref().filter(|t| t.project == project.id);
-            ui.add_space(12.0);
-            egui::Frame::new()
-                .fill(ui.visuals().faint_bg_color)
-                .corner_radius(10.0)
-                .inner_margin(18.0)
-                .show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal_wrapped(|ui| {
-                        ui.vertical(|ui| {
-                            ui.label(active.map_or("Project total", Timer::status));
-                            ui.label(
-                                RichText::new(clock(
-                                    active.map_or(project.seconds, Timer::elapsed),
-                                ))
-                                .monospace()
-                                .size(36.0),
-                            );
-                        });
-                        ui.add_space(14.0);
-                        if let Some(timer) = active {
-                            if timer.running() {
-                                if ui.button("Pause").clicked() {
-                                    action = Some(Action::Pause);
-                                }
-                            } else if ui.button("Resume").clicked() {
-                                action = Some(Action::Resume);
-                            }
-                            if ui
-                                .button(if project.exam { "Finish exam" } else { "Stop" })
-                                .clicked()
-                            {
-                                self.note.clear();
-                                self.dialog = Some(Dialog::Stop);
-                            }
-                            match &self.capture {
-                                Some(capture) if capture.saving() => {
-                                    ui.label("Saving video…");
-                                }
-                                Some(_) => {
-                                    if ui
-                                        .button(RichText::new("Stop recording").strong())
-                                        .clicked()
-                                    {
-                                        action = Some(Action::StopRecording);
-                                    }
-                                }
-                                None if timer.running()
-                                    && cfg!(windows)
-                                    && ui.button("Record screen").clicked() =>
-                                {
-                                    self.dialog = Some(Dialog::Recording);
-                                }
-                                None => {}
-                            }
-                        } else if !project.archived && !project.completed {
-                            if ui
-                                .add_enabled(
-                                    self.timer.is_none(),
-                                    egui::Button::new("Start session"),
-                                )
-                                .clicked()
-                            {
-                                self.custom_start.clear();
-                                self.dialog = Some(Dialog::Start);
-                            }
-                            if project.exam
-                                && self
-                                    .details
-                                    .as_ref()
-                                    .is_some_and(|d| !d.sessions.is_empty())
-                                && ui.button("Finish exam").clicked()
-                            {
-                                self.dialog = Some(Dialog::Exam);
-                            }
-                        }
-                    });
-                    if let Some(timer) = active {
-                        if let Some(window) = timer.foreground() {
-                            let title = format!("{}  ·  {}", window.app, window.title);
-                            ui.add(egui::Label::new(title).truncate());
-                        } else if !self.settings.record_activity {
-                            ui.label("Foreground activity recording is off");
-                        }
-                    }
-                });
-
-            ui.horizontal_wrapped(|ui| {
-                let ready = self.export.is_none();
-                if ui
-                    .add_enabled(ready, egui::Button::new("Export Excel"))
-                    .clicked()
-                {
-                    action = Some(Action::Export(FormatKind::Excel));
-                }
-                if ui
-                    .add_enabled(ready, egui::Button::new("Export PDF"))
-                    .clicked()
-                {
-                    action = Some(Action::Export(FormatKind::Pdf));
-                }
-                for (label, folder) in [
-                    ("Reports folder", "exports"),
-                    ("Recordings folder", "recordings"),
-                ] {
-                    if ui.button(label).clicked() {
-                        action = Some(Action::OpenFolder(folder));
-                    }
-                }
-                if !project.archived && active.is_none() && ui.button("Archive").clicked() {
-                    self.dialog = Some(Dialog::Archive);
-                }
-            });
-
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.view, View::History, "Sessions");
-                ui.selectable_value(&mut self.view, View::Activity, "Usage breakdown");
-                ui.selectable_value(&mut self.view, View::Files, "Linked files");
-            });
-            ui.separator();
-            if let Some(details) = &self.details {
-                match self.view {
-                    View::History => history(ui, details),
-                    View::Activity => usage(ui, details),
-                    View::Files => {
-                        ui.horizontal(|ui| {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.attachment)
-                                    .hint_text("Full path to an existing file")
-                                    .desired_width(300.0),
-                            );
-                            if ui.button("Link file").clicked() {
-                                action = Some(Action::AddFile);
-                            }
-                        });
-                        egui::ScrollArea::vertical().show(ui, |ui| {
-                            for file in &details.files {
-                                ui.push_id(file.id, |ui| {
-                                    ui.horizontal(|ui| {
-                                        if ui.button(&file.name).on_hover_text(&file.path).clicked()
-                                        {
-                                            action =
-                                                Some(Action::Reveal(PathBuf::from(&file.path)));
-                                        }
-                                        if ui.small_button("Unlink").clicked() {
-                                            action = Some(Action::RemoveFile(file.id));
-                                        }
-                                    });
-                                });
-                            }
-                        });
-                    }
-                }
-            }
-        });
-        action
-    }
-
-    fn modal(&mut self, ctx: &egui::Context) -> Option<Action> {
-        let dialog = self.dialog?;
-        let mut action = None;
-        let mut close = false;
-        egui::Modal::new(egui::Id::new("tracker-dialog")).show(ctx, |ui| {
-            ui.set_width(390.0);
-            let (title, button, intent) = match dialog {
-                Dialog::Project => ("New project", "Create", Action::AddProject),
-                Dialog::Start => ("Start session", "Start", Action::Start),
-                Dialog::Stop => ("End session", "Save session", Action::Stop),
-                Dialog::Exam => ("Finish exam", "Finish exam", Action::Exam),
-                Dialog::Settings => ("Settings", "Save", Action::SaveSettings),
-                Dialog::Archive => ("Archive project", "Archive", Action::Archive),
-                Dialog::Recording => ("Record your desktop", "Start recording", Action::Record),
-                Dialog::Close => ("Close Rajon Tracker", "Save and close", Action::Close),
-            };
-            ui.heading(title);
-            match dialog {
-                Dialog::Project => {
-                    ui.label("Name");
-                    ui.text_edit_singleline(&mut self.project_name);
-                    ui.label("Description");
-                    ui.text_edit_multiline(&mut self.description);
-                    ui.checkbox(&mut self.exam, "One-session exam");
-                }
-                Dialog::Start => {
-                    ui.label("Optional earlier start time (local)");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.custom_start)
-                            .hint_text("YYYY-MM-DD HH:MM"),
-                    );
-                }
-                Dialog::Stop | Dialog::Close => {
-                    if matches!(dialog, Dialog::Stop) && self.project().is_some_and(|p| p.exam) {
-                        ui.label("Finishing the exam closes it to further sessions.");
-                    }
-                    ui.label("Session note");
-                    ui.text_edit_multiline(&mut self.note);
-                }
-                Dialog::Exam => {
-                    ui.label("Finishing the exam closes it to further sessions.");
-                }
-                Dialog::Settings => {
-                    ui.label("University or organization");
-                    ui.text_edit_singleline(&mut self.settings_draft.organization);
-                    ui.label("Display name");
-                    ui.text_edit_singleline(&mut self.settings_draft.name);
-                    ui.horizontal(|ui| {
-                        ui.label("Idle timeout (minutes)");
-                        ui.add(
-                            egui::DragValue::new(&mut self.settings_draft.idle_minutes)
-                                .range(1..=120),
-                        );
-                    });
-                    ui.checkbox(
-                        &mut self.settings_draft.record_activity,
-                        "Save foreground apps and window titles",
-                    );
-                    ui.checkbox(&mut self.settings_draft.light_theme, "Light theme");
-                    if ui.button("Back up database").clicked() {
-                        action = Some(Action::Backup);
-                    }
-                    if ui.button("Open data folder").clicked() {
-                        action = Some(Action::Reveal(self.directory.clone()));
-                    }
-                }
-                Dialog::Archive => {
-                    ui.label("Archived projects keep their history and can still be exported.");
-                }
-                Dialog::Recording => {
-                    ui.label("Capture all visible displays to a local MP4 file without audio.");
-                }
-            }
-            if let Some((message, error)) = &self.notice {
-                if *error || matches!(dialog, Dialog::Settings) {
-                    ui.label(message);
-                }
-            }
-            ui.horizontal(|ui| {
-                if ui.button(button).clicked() {
-                    action = Some(intent);
-                }
-                if ui.button("Cancel").clicked() {
-                    close = true;
-                }
-            });
-        });
-        if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.dialog = None;
-        }
-        action
-    }
 }
 
 impl eframe::App for TrackerApp {
@@ -767,13 +406,18 @@ impl eframe::App for TrackerApp {
         let title = match self.capture.as_ref() {
             Some(capture) if capture.saving() => "Rajon Tracker — Saving video",
             Some(_) => "Rajon Tracker — Recording",
-            None => "Rajon Tracker",
+            None => "Rajon Tracker — Rust Edition",
         };
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.into()));
+        if self.window_title != title {
+            self.window_title = title;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.into()));
+        }
+
         if self.closing && self.capture.is_none() && self.export.is_none() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
+        let reduced = self.reduced_motion();
         if ctx.input(|input| input.viewport().close_requested())
             && (self.timer.is_some() || self.capture.is_some() || self.export.is_some())
         {
@@ -784,139 +428,63 @@ impl eframe::App for TrackerApp {
                     .iter()
                     .any(|p| p.id == timer.project && p.exam)
                 {
-                    self.notice =
-                        Some(("Finish the exam before closing Rajon Tracker.".into(), true));
-                } else {
+                    self.warn(anyhow!("Finish the exam before closing Rajon Tracker."));
+                } else if !matches!(self.dialog, Some(Dialog::Close)) {
+                    if self.wide.settings {
+                        self.close_drawer(ctx, true);
+                    }
                     self.note.clear();
-                    self.dialog = Some(Dialog::Close);
+                    self.open_dialog(ctx, Dialog::Close, None);
                 }
             } else {
                 self.stop_capture();
                 self.closing = true;
             }
         }
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                if self.capture.is_some() {
-                    ui.strong(if self.capture.as_ref().is_some_and(Recorder::saving) {
-                        "Saving video"
-                    } else {
-                        "Recording desktop"
-                    });
-                }
-                if let Some((notice, error)) = &self.notice {
-                    let color = if *error {
-                        ui.visuals().error_fg_color
-                    } else {
-                        ui.visuals().text_color()
-                    };
-                    ui.colored_label(color, notice);
-                    if ui.small_button("Dismiss").clicked() {
-                        self.notice = None;
-                    }
-                } else {
-                    ui.label(&self.settings.organization);
-                }
-            });
-        });
-        let navigation = self.navigation(ctx);
-        let dashboard = self.dashboard(ctx);
-        let modal = self.modal(ctx);
-        if let Some(action) = modal.or(dashboard).or(navigation) {
-            let restyle = matches!(&action, Action::SaveSettings);
-            let keep_dialog = matches!(&action, Action::Backup | Action::Reveal(_));
+
+        let palette = if self.wide.settings {
+            self.settings_draft.palette
+        } else {
+            self.settings.palette
+        };
+        let ctl = Controls {
+            colors: self.wide.theme.update(ctx, palette, reduced),
+            reduced,
+        };
+        let dashboard = self.wide_dashboard(ctx, &ctl);
+        let dialog = self.dialogs(ctx, &ctl);
+        let drawer = self.settings_drawer(ctx, &ctl);
+        if let Some(action) = dialog.or(drawer).or(dashboard) {
+            let keep_overlay = matches!(&action, Action::Backup | Action::Reveal(_));
+            let saving_settings = matches!(&action, Action::SaveSettings);
+            let changed_project = matches!(
+                &action,
+                Action::Select(_) | Action::AddProject | Action::Archive
+            );
             self.notice = None;
             match self.run(action) {
                 Ok(()) => {
-                    if !keep_dialog {
-                        self.dialog = None;
+                    if self.dialog.is_some() && !keep_overlay {
+                        self.close_dialog(ctx, reduced);
                     }
-                    if restyle {
-                        self.style(ctx);
+                    if saving_settings {
+                        self.close_drawer(ctx, reduced);
+                    }
+                    if changed_project {
+                        self.wide.selected_at = ctx.input(|i| i.time);
                     }
                 }
                 Err(error) => self.warn(error),
             }
         }
-        if self.timer.is_some() || self.capture.is_some() || self.export.is_some() {
+
+        if self.timer.as_ref().is_some_and(Timer::running)
+            || self.capture.is_some()
+            || self.export.is_some()
+        {
             ctx.request_repaint_after(recorder::POLL);
         }
     }
-}
-
-fn mode(project: &Project) -> &'static str {
-    if project.archived {
-        "Archived"
-    } else if project.completed {
-        "Completed exam"
-    } else if project.exam {
-        "Exam"
-    } else {
-        "Project"
-    }
-}
-
-fn history(ui: &mut egui::Ui, details: &Details) {
-    if details.sessions.is_empty() {
-        ui.label("No sessions yet.");
-        return;
-    }
-    egui::ScrollArea::vertical()
-        .id_salt("history")
-        .show(ui, |ui| {
-            for s in &details.sessions {
-                ui.horizontal_wrapped(|ui| {
-                    ui.strong(clock(s.seconds));
-                    ui.label(&s.status);
-                    ui.label(s.start.replacen('T', " ", 1));
-                });
-                if !s.note.is_empty() {
-                    ui.label(&s.note);
-                }
-                ui.separator();
-            }
-        });
-}
-
-fn usage(ui: &mut egui::Ui, details: &Details) {
-    if details.activity.is_empty() {
-        ui.label("No foreground activity has been recorded.");
-        return;
-    }
-    let mut totals = BTreeMap::new();
-    for entry in &details.activity {
-        *totals.entry(entry.window.app.as_str()).or_insert(0) += entry.seconds;
-    }
-    let mut totals: Vec<_> = totals.into_iter().collect();
-    totals.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(right.0)));
-    egui::ScrollArea::vertical()
-        .id_salt("activity")
-        .show(ui, |ui| {
-            for (app, seconds) in totals {
-                ui.horizontal_wrapped(|ui| {
-                    ui.strong(app);
-                    ui.label(clock(seconds));
-                });
-            }
-            ui.separator();
-            for entry in &details.activity {
-                let title = entry.window.title.to_lowercase();
-                let ai = ["chatgpt", "claude", "gemini", "perplexity", "comet"]
-                    .iter()
-                    .any(|word| {
-                        title.contains(word) || entry.window.app.to_lowercase().contains(word)
-                    });
-                ui.horizontal_wrapped(|ui| {
-                    ui.strong(&entry.window.app);
-                    ui.label(clock(entry.seconds));
-                    if ai {
-                        ui.label("AI-related");
-                    }
-                });
-                ui.label(&entry.window.title);
-                ui.separator();
-            }
-        });
 }
 
 #[cfg(test)]

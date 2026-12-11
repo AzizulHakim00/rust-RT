@@ -60,12 +60,13 @@ fn run() -> Result<()> {
     let app = TrackerApp::new(db, directory)?;
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_inner_size([1190.0, 790.0])
-            .with_min_inner_size([850.0, 560.0]),
+            .with_inner_size([1200.0, 683.0])
+            .with_min_inner_size([900.0, 590.0])
+            .with_icon(title_icon()),
         ..Default::default()
     };
     eframe::run_native(
-        "Rajon Tracker",
+        "Rajon Tracker — Rust Edition",
         options,
         Box::new(|cc| {
             app.style(&cc.egui_ctx);
@@ -75,6 +76,39 @@ fn run() -> Result<()> {
     .map_err(|error| anyhow!("Could not open the desktop dashboard: {error}"))?;
     drop(lock);
     Ok(())
+}
+
+fn title_icon() -> eframe::egui::IconData {
+    let mut rgba = Vec::with_capacity(32 * 32 * 4);
+    for y in 0..32 {
+        for x in 0..32 {
+            let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+            let rounded = ((x - 16.0).abs() - 9.0)
+                .max(0.0)
+                .hypot(((y - 16.0).abs() - 9.0).max(0.0));
+            let opacity = (6.5 - rounded).clamp(0.0, 1.0);
+            let ring = ((x - 16.0).hypot(y - 17.8) - 7.2).abs() < 0.85;
+            let crown = (12.7..19.3).contains(&x) && (6.0..7.5).contains(&y);
+            let stem = (15.3..16.7).contains(&x) && (7.4..10.8).contains(&y);
+            let hand = ((15.3..16.7).contains(&x) && (13.0..18.1).contains(&y))
+                || ((16.0..19.4).contains(&x) && ((x - 16.0) * 0.55 - (y - 17.3)).abs() < 0.7);
+            let face = if ring || crown || stem || hand {
+                [49, 41, 32]
+            } else {
+                [
+                    235 - (y * 1.65) as u8,
+                    214 - (y * 1.7) as u8,
+                    180 - (y * 1.55) as u8,
+                ]
+            };
+            rgba.extend([face[0], face[1], face[2], (opacity * 255.0) as u8]);
+        }
+    }
+    eframe::egui::IconData {
+        rgba,
+        width: 32,
+        height: 32,
+    }
 }
 
 fn self_test() -> Result<()> {

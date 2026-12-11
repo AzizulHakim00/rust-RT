@@ -165,3 +165,42 @@ fn backdated_progress_is_saved_immediately_and_survives_idle_pause() -> Result<(
     assert_eq!(db.details(project)?.sessions[0].status, "Completed");
     Ok(())
 }
+
+#[test]
+fn preferences_round_trip_legacy_themes_and_explicit_motion() -> Result<()> {
+    use crate::database::Palette;
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("profile.db");
+    let mut db = Database::open(&path)?;
+    let fresh = db.settings()?;
+    assert_eq!(fresh.palette, Palette::Obsidian);
+    assert_eq!(fresh.reduced_motion, None);
+    assert!(!fresh.record_activity);
+
+    let conn = Connection::open(&path)?;
+    conn.execute(
+        "INSERT INTO settings VALUES('theme', 'light', '2026-01-01T12:00:00')",
+        [],
+    )?;
+    let mut draft = db.settings()?;
+    assert_eq!(draft.palette, Palette::Porcelain);
+    draft.palette = Palette::Platinum;
+    draft.reduced_motion = Some(true);
+    assert_eq!(db.settings()?.palette, Palette::Porcelain);
+    db.save_settings(&draft)?;
+    drop(db);
+    let mut db = Database::open(&path)?;
+    assert_eq!(db.settings()?.palette, Palette::Platinum);
+    assert_eq!(db.settings()?.reduced_motion, Some(true));
+    for palette in Palette::ALL {
+        draft.palette = palette;
+        draft.reduced_motion = Some(false);
+        db.save_settings(&draft)?;
+        assert_eq!(Database::open(&path)?.settings()?.palette, palette);
+    }
+    assert_eq!(Palette::from_setting("platinum"), Palette::Platinum);
+    assert_eq!(Palette::from_setting("a future value"), Palette::Obsidian);
+    assert_eq!(db.settings()?.reduced_motion, Some(false));
+    assert_eq!(crate::timer::clock(371_999), "103:19:59");
+    Ok(())
+}
